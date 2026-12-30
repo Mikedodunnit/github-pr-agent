@@ -10,6 +10,61 @@ Issue-to-PR Agent is a Python coding agent that turns a GitHub issue into a test
 
 The repository includes a deterministic offline demo, so the workflow can be exercised without GitHub or LLM credentials.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    User[Developer] --> CLI[issue-to-pr CLI]
+    CLI --> Config["AgentConfig<br/>.env + environment"]
+    CLI --> Workflow
+
+    subgraph Workflow[LangGraph Issue-to-PR workflow]
+        Fetch["Fetch issue and clone repository"]
+        Explore["Explore repository<br/>and select relevant files"]
+        Repro[Generate regression test]
+        ReproTest[Run targeted pytest]
+        ReproDecision{"Failing test<br/>confirmed?"}
+        Fix[Generate and apply fix]
+        FullTest[Run full pytest suite]
+        FixDecision{"All tests<br/>pass?"}
+        PRDraft["Draft PR from diff<br/>and test summary"]
+
+        Fetch --> Explore --> Repro --> ReproTest --> ReproDecision
+        ReproDecision -- No, attempts remain --> Repro
+        ReproDecision -- Yes --> Fix
+        Fix --> FullTest --> FixDecision
+        FixDecision -- No, attempts remain --> Fix
+        FixDecision -- Yes --> PRDraft
+        ReproDecision -- No attempts left --> Failed[Workflow failed]
+        FixDecision -- No attempts left --> Failed
+    end
+
+    Config -. configures .-> Workflow
+
+    GitHub["GitHub API<br/>issues, clone URLs, pull requests"]
+    LLM["LLM adapter<br/>OpenAI / Anthropic / demo"]
+    Sandbox["Sandbox<br/>local or Docker"]
+    Workspace["SandboxWorkspace<br/>files, pytest, Git"]
+
+    Fetch <--> GitHub
+    Explore <--> LLM
+    Repro <--> LLM
+    Fix <--> LLM
+    PRDraft <--> LLM
+    Fetch --> Workspace
+    Explore --> Workspace
+    Repro --> Workspace
+    ReproTest --> Workspace
+    Fix --> Workspace
+    FullTest --> Workspace
+    PRDraft --> Workspace
+    Workspace --> Sandbox
+    PRDraft -->|commit and push| GitHub
+    PRDraft -->|create or preview PR| Result[Pull request result]
+```
+
+The `LocalSandbox` is used for development and the offline demo; `DockerSandbox` provides stronger isolation for live runs that execute untrusted repository code. The LLM only proposes structured plans and edits—the workflow applies them inside the sandbox and gates PR creation on the test results.
+
 ## Requirements
 
 - Python 3.11 or newer
